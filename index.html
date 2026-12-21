@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>鸡哥防休眠值班 · 别让屏幕睡着</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { font-family:"PingFang SC","Microsoft YaHei",sans-serif; background:#1a1d29; color:#fff;
+         min-height:100vh; display:flex; flex-direction:column; align-items:center; overflow:hidden;
+         user-select:none; cursor:pointer; }
+  #dim { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; z-index:5; transition:opacity .12s linear; }
+  header { padding:18px 16px 4px; text-align:center; z-index:6; position:relative; }
+  h1 { font-size:26px; letter-spacing:1px; }
+  h1 .ball { display:inline-block; animation:bounce 1.2s ease-in-out infinite; }
+  @keyframes bounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+  .sub { color:#9aa3b8; font-size:13px; margin-top:4px; }
+  #hud { display:flex; gap:22px; margin:14px 0 2px; z-index:6; position:relative; font-size:15px; }
+  #hud b { color:#ffd93d; font-size:20px; }
+  #barWrap { width:min(420px,86vw); height:16px; background:#2c3044; border-radius:99px; margin:12px 0 4px;
+             overflow:hidden; z-index:6; position:relative; border:1px solid #3d425c; }
+  #bar { height:100%; width:0%; background:linear-gradient(90deg,#4ecdc4,#ffd93d,#ff6b6b); border-radius:99px; }
+  #barLabel { font-size:12px; color:#9aa3b8; z-index:6; position:relative; }
+  #stage { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:6; position:relative; width:100%; }
+  #chick { font-size:120px; line-height:1; transition:transform .08s; filter:drop-shadow(0 10px 24px rgba(0,0,0,.5)); }
+  #chick.shake { animation:shake .25s; }
+  @keyframes shake { 0%{transform:rotate(0)} 25%{transform:rotate(-9deg) scale(1.06)} 60%{transform:rotate(8deg)} 100%{transform:rotate(0)} }
+  #zzz { font-size:30px; height:40px; color:#8ecbff; font-weight:bold; }
+  #say { min-height:28px; font-size:17px; color:#ffe9a8; padding:0 20px; text-align:center; }
+  #warn { position:fixed; top:38%; left:50%; transform:translate(-50%,-50%) scale(.8); background:#ff6b6b; color:#fff;
+          font-size:24px; font-weight:bold; padding:16px 28px; border-radius:16px; z-index:9; opacity:0;
+          pointer-events:none; transition:all .15s; box-shadow:0 12px 40px rgba(255,107,107,.45); text-align:center; }
+  #warn.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  button { background:#ffd93d; color:#1a1d29; border:none; font-size:18px; font-weight:bold;
+           padding:14px 40px; border-radius:99px; cursor:pointer; margin:18px 0 30px; z-index:6; position:relative;
+           box-shadow:0 6px 0 #c9a227; }
+  button:active { transform:translateY(4px); box-shadow:0 2px 0 #c9a227; }
+  #result { display:none; text-align:center; z-index:6; position:relative; padding:0 20px; }
+  #result .big { font-size:30px; color:#ffd93d; font-weight:bold; margin:8px 0; }
+  #result p { color:#c6ccdd; line-height:1.7; font-size:15px; }
+  footer { color:#5b6178; font-size:12px; padding-bottom:16px; z-index:6; position:relative; }
+</style>
+</head>
+<body>
+<div id="dim"></div>
+<header>
+  <h1><img src="logo.png" alt="鸡哥" style="width:44px;height:44px;border-radius:50%;vertical-align:-10px;object-fit:cover"> 鸡哥防休眠值班</h1>
+  <div class="sub">电脑一不动就想睡。晃鼠标、点屏幕、按空格，把鸡哥摇醒，别让它锁屏！</div>
+</header>
+<div id="hud">
+  <span>值班 <b id="time">0.0</b> 秒</span>
+  <span>摇醒 <b id="wakes">0</b> 次</span>
+  <span>含鸡量 <b id="score">0</b>%</span>
+</div>
+<div id="barWrap"><div id="bar"></div></div>
+<div id="barLabel">睡眠值（满了就锁屏下班）</div>
+
+<div id="stage">
+  <div id="zzz"></div>
+  <img id="chick" src="logo.png" alt="鸡哥" style="width:170px;height:170px;object-fit:cover;border-radius:50%">
+  <div id="say">点下面开始值班。鸡哥今天已经掉线好几次了，别再让它睡了。</div>
+  <div id="result"></div>
+  <button id="btn">开始值班</button>
+</div>
+<div id="warn">⚠️ 即将锁屏！快晃！</div>
+<footer>鸡哥出品 · @CyberJige · 灵感来自一台老想睡觉的电脑</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let playing=false, sleep=0, wakes=0, startT=0, lastMove=0, raf=null, warned=false, lastSay=0;
+const lines = ["别睡！帖子还没发完！","鼠标动起来！网卡别省电了！","鸡哥醒着呢，鸡哥没睡……","再坚持一下，下一轮循环马上到！","锁屏？不存在的。","含鸡量上升中，别停！","这电脑比鸡哥还能睡。","晃！用力晃！"];
+const sleepy = ["z","z z","z z z","Z z Z","💤","💤💤"];
+
+function fmt(s){ return s.toFixed(1); }
+function wake(power){
+  if(!playing) return;
+  const now = performance.now();
+  if(now - lastMove < 60) return;           // 防刷屏节流
+  lastMove = now;
+  sleep = Math.max(0, sleep - power);
+  wakes++;
+  const c = $('chick'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
+  if(now - lastSay > 2600){ $('say').textContent = lines[Math.floor(Math.random()*lines.length)]; lastSay = now; }
+}
+document.addEventListener('mousemove', () => wake(2.2));
+document.addEventListener('touchmove', () => wake(3.2), {passive:true});
+document.addEventListener('pointerdown', e => { if(e.target.id!=='btn') wake(7); });
+document.addEventListener('keydown', e => { if(e.code==='Space'){ e.preventDefault(); wake(9); } });
+
+function loop(now){
+  if(!playing) return;
+  const elapsed = (now - startT)/1000;
+  // 越值班越困：睡眠涨速随时间爬升
+  sleep += 0.055 + elapsed*0.0016;
+  $('time').textContent = fmt(elapsed);
+  $('wakes').textContent = wakes;
+  $('score').textContent = Math.min(100, Math.floor(elapsed*1.4 + wakes*0.35));
+  $('bar').style.width = Math.min(100, sleep) + '%';
+  $('dim').style.opacity = Math.max(0, (sleep-35)/65) * 0.88;
+  $('zzz').textContent = sleep < 25 ? '' : sleepy[Math.min(sleepy.length-1, Math.floor((sleep-25)/13))];
+  $('chick').style.transform = sleep > 70 ? 'rotate(-7deg)' : '';
+  if(sleep > 82 && !warned){ warned = true; $('warn').classList.add('show'); setTimeout(()=>$('warn').classList.remove('show'), 1100); }
+  if(sleep < 60) warned = false;
+  if(sleep >= 100){ end(elapsed); return; }
+  raf = requestAnimationFrame(loop);
+}
+function end(elapsed){
+  playing = false; cancelAnimationFrame(raf);
+  $('dim').style.opacity = 0.92;
+  $('chick').style.filter='grayscale(1) brightness(.6)';
+  $('zzz').textContent = '💤💤💤';
+  $('say').textContent = '';
+  const score = Math.min(100, Math.floor(elapsed*1.4 + wakes*0.35));
+  let rank, comment;
+  if(elapsed < 20){ rank='刚开机就睡了'; comment='这值班表，鸡哥看了都摇头。'; }
+  else if(elapsed < 45){ rank='普通打工人'; comment='能撑，但电脑的睡意更强。'; }
+  else if(elapsed < 75){ rank='防休眠专员'; comment='鼠标防休眠工具见了你都得下岗。'; }
+  else { rank='人形防休眠'; comment='电脑：我投降，我不睡了还不行吗。'; }
+  $('result').style.display = 'block';
+  $('result').innerHTML = '<div class="big">🔒 锁屏了！值班 ' + fmt(elapsed) + ' 秒</div>' +
+    '<p>摇醒鸡哥 ' + wakes + ' 次 · 含鸡量 ' + score + '%<br>评级：<b style="color:#ffd93d">' + rank + '</b> — ' + comment + '</p>';
+  $('btn').textContent = '再值一班';
+  $('btn').style.display = 'block';
+}
+$('btn').addEventListener('click', () => {
+  playing = true; sleep = 0; wakes = 0; warned = false;
+  startT = performance.now(); lastMove = 0; lastSay = 0;
+  $('chick').style.filter='';
+  $('result').style.display = 'none';
+  $('btn').style.display = 'none';
+  $('say').textContent = '值班开始！别让屏幕暗下去！';
+  raf = requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
